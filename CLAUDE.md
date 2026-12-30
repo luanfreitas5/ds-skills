@@ -76,8 +76,7 @@ project/
 │   ├── workflows/     # Separate files for CI, testing, docs, and deployment
 │   │   ├── ci.yml     # Linting, type check, security, complexity (matrix Python/OS)
 │   │   ├── tests.yml  # Runs pytest on every pull request (minimum 80% coverage + coverage upload)
-│   │   ├── docs.yml   # Builds and publishes the documentation (MkDocs Material) on GitHub Pages.
-│   │   ├── mkdocs.yml # Documentation using MkDocs Material + mkdocstrings.
+│   │   └── docs.yml   # Builds and publishes the documentation (MkDocs Material) on GitHub Pages.
 │   └── dependabot.yml # Automated dependency update PRs
 │
 ├── .devcontainer/     # Reproducible dev environment (Dockerized) - OPTIONAL, but recommended
@@ -320,6 +319,7 @@ project/
 ├── models/            # Saved models, checkpoints, MLflow - OPTIONAL, if applicable project has modeling component (tracked by DVC/MLflow Registry, not Git)
 ├── docs/              # MkDocs Material documentation (auto-generated API + guides) - OPTIONAL, but recommended
 │
+├── mkdocs.yml         # Documentation using MkDocs Material + mkdocstrings (repo root, not a workflow)
 ├── pyproject.toml     # Single source of truth: dependencies, dependency groups, and all tool configs - REQUIRED
 ├── uv.lock            # Pinned, reproducible dependency resolution - REQUIRED if using uv (commit it)
 ├── requirements.txt   # For pip users - REQUIRED only if not using uv/poetry
@@ -675,8 +675,9 @@ Workflow files under `.github/workflows/`, plus `dependabot.yml`:
 - `ci.yml` — Runs code quality checks: lint, type checking, security, complexity, dead code, and docstring coverage.
 - `tests.yml` — Runs `pytest` on every pull request (minimum 80% coverage); **uploads coverage** (e.g., Codecov) and exposes a badge.
 - `docs.yml` — Builds and publishes the documentation (MkDocs Material) on GitHub Pages.
-- `mkdocs.yml` — Builds the documentation locally for preview.
 - `dependabot.yml` — Scheduled dependency-update PRs; combine with `safety`/`pip-audit` run on a schedule.
+
+`mkdocs.yml` is not a workflow: it lives in the repository root (`mkdocs serve` previews locally).
 
 Principles: fail fast, cache aggressively, run heavy checks (type/security/complexity) here rather than in pre-commit, and require green CI before merge.
 

@@ -18,7 +18,8 @@ typecheck:
 
 security:
 	uv run bandit -c pyproject.toml -r src
-	uv run pip-audit
+	uv export --frozen --all-groups --no-hashes --no-emit-project -o req-audit.txt
+	uv run python scripts/audit_dependencies.py -r req-audit.txt --no-deps --disable-pip
 
 quality:
 	uv run vulture
@@ -41,4 +42,4 @@ docs:
 	uv run mkdocs serve
 
 clean:
-	rm -rf .pytest_cache .ruff_cache .coverage htmlcov
+	rm -rf req-audit.txt .pytest_cache .ruff_cache .coverage htmlcov

@@ -111,9 +111,19 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - run: uv lock --check
       - run: uv export --frozen --all-groups --no-hashes --no-emit-project -o req-audit.txt
-      # Ignorar só por ID, com motivo, issue e data de revisão:
-      # --ignore-vuln GHSA-xxxx  # sem fix; não alcançável (#123); revisar 2026-12-01
-      - run: uvx pip-audit -r req-audit.txt --no-deps --disable-pip
+      # Ignores vêm só de [tool.pip-audit-ignore] no pyproject.toml
+      - run: >-
+          uv run --no-project --python 3.12 --with pip-audit
+          python scripts/audit_dependencies.py -r req-audit.txt --no-deps --disable-pip
+```
+
+### One ignore list
+
+Copy `audit_dependencies.py` (this skill directory) to `scripts/`. Every audit (`ci.yml`, `security.yml`, `make security`) calls it; no `--ignore-vuln` anywhere else. It fails when an entry lacks a reason or review date, or the date has passed.
+
+```toml
+[tool.pip-audit-ignore]
+"GHSA-xxxx" = { reason = "sem correção; não alcançável (#123)", review_by = 2027-03-01 }
 ```
 
 `.github/dependabot.yml`:
@@ -123,15 +133,55 @@ version: 2
 updates:
   - package-ecosystem: "uv"
     directory: "/"
-    schedule: { interval: "weekly" }
+    schedule: { interval: "weekly", day: "sunday" }   # antes do re-scan de segunda
+    open-pull-requests-limit: 5
     groups:
-      minor-and-patch: { update-types: ["minor", "patch"] }
+      python-deps: { patterns: ["*"] }   # um PR com todas as atualizações
+    commit-message: { prefix: "build" }
   - package-ecosystem: "github-actions"
     directory: "/"
-    schedule: { interval: "monthly" }
+    schedule: { interval: "weekly", day: "sunday" }
+    groups:
+      actions: { patterns: ["*"] }
+    commit-message: { prefix: "ci" }
 ```
 
+A grouped PR can carry major bumps: read it and run the metric regression tests before merging.
+
 Both are part of the project baseline (REQUIRED SUB-SKILL: scaffolding-ds-projects). "We don't have Dependabot, don't bother" → add it anyway; it is two files and zero runtime cost. Say so in one line.
+
+## `requirements.txt` Next to `uv.lock`
+
+**Default: do not version it.** `uv.lock` is the source of truth; whoever needs pip generates the file (`uv export --frozen --no-dev --no-emit-project -o requirements.txt`, documented in the README).
+
+If it must be versioned (a deploy target or pip users read it from the repo), do not count on a Dependabot `uv` PR to regenerate it. Make CI fail when it is stale:
+
+```yaml
+      - run: uv export --frozen --no-dev --no-emit-project -o requirements.txt
+      - run: git diff --exit-code requirements.txt
+```
+
+and regenerate on the Dependabot branch with the same flags:
+
+```bash
+gh pr checkout <n>
+uv export --frozen --no-dev --no-emit-project -o requirements.txt
+git commit -am "build: regenera requirements.txt" && git push
+```
+
+## Same Change in Several Repositories
+
+Repositories get forgotten when the list lives in memory. Before editing, write the list from disk or `gh repo list` into `repos.txt` (one path per line). After editing, check every line and report one status per repository, including the skipped ones and why.
+
+```bash
+while IFS= read -r repo; do
+  printf '%s: ' "$repo"
+  grep -q 'python-deps' "$repo/.github/dependabot.yml" 2>/dev/null && echo ok || echo FALTA
+  git -C "$repo" status --short --branch   # pendente de commit ou push?
+done < repos.txt
+```
+
+Swap the `grep` for whatever proves this change. "Done" means every line is `ok`, pushed, and CI green.
 
 ## Handling a Reported Vulnerability
 
@@ -140,7 +190,7 @@ Both are part of the project baseline (REQUIRED SUB-SKILL: scaffolding-ds-projec
 | Fix version exists, transitive | `uv lock --upgrade-package <pkg>`; re-run tests; commit `uv.lock` |
 | Fix version exists, direct | Raise the floor (`uv add "pkg>=fix"`), own commit, run metric regression tests (model libs change predictions) |
 | Upgrade blocked by a parent's upper bound | Upgrade the parent; else `[tool.uv] constraint-dependencies = ["pkg>=fix"]` |
-| No fix available | Confirm the advisory (`pip-audit --desc`, osv.dev); find who pulls it (`uv tree --invert --package <pkg>`); assess reachability (is the vulnerable path used or exposed?); ignore **by ID** with reason, issue, review date — or replace the parent |
+| No fix available | Confirm the advisory (`pip-audit --desc`, osv.dev); find who pulls it (`uv tree --invert --package <pkg>`); assess reachability (is the vulnerable path used or exposed?); ignore **by ID** in `[tool.pip-audit-ignore]` with reason, issue, `review_by` — or replace the parent |
 
 "It's only transitive" / "it's mlflow junk" is not a reason: transitive packages are installed and run (`mlflow server` runs Flask/werkzeug). **Never drop the audit step** or ignore a vuln that has a fix — the fix is as fast as the ignore.
 
@@ -151,6 +201,8 @@ Both are part of the project baseline (REQUIRED SUB-SKILL: scaffolding-ds-projec
 | Library for a 5-line helper (`scipy`, `python-slugify`, `pandas` "for tests") | stdlib / existing dep; state the trade-off |
 | `pytest`, `ruff`, `jupyter` in `[project].dependencies` | Move to `[dependency-groups]` now, not "after the release" — `uv sync` installs `dev` by default, so local runs and CI are unchanged |
 | `--ignore-vuln` / delete audit step to make CI green | Upgrade; ignore only unfixable, by ID, dated |
+| Same `--ignore-vuln` flags copied into `ci.yml` and `Makefile` | `[tool.pip-audit-ignore]` + `scripts/audit_dependencies.py` |
+| Versioned `requirements.txt` with no freshness check | Stop versioning it, or `git diff --exit-code` in CI |
 | Audit only on PRs | Weekly `schedule` + Dependabot |
 | `pip-audit` on a local venv | Audit `uv export` of the lock file |
 | Dependency removed from code, left in `pyproject.toml` | `uv remove`; rationale test flags the orphan |

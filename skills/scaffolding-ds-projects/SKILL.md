@@ -40,6 +40,9 @@ Run `pre-commit autoupdate` after copying — pinned `rev`s age quickly.
 - `data/`, `models/`, `logs/`, `.env` in `.gitignore`; `uv.lock` committed; `.gitattributes` with `* text=auto eol=lf` and `*.ipynb` diff settings.
 - Required root files: `pyproject.toml`, `uv.lock`, `Makefile`, `.pre-commit-config.yaml`, `.gitignore`, `.gitattributes`, `.env.example`, `CHANGELOG.md`, `LICENSE`, `README.md`.
 - `.github/workflows/`: `ci.yml` (lint, types, security, complexity), `tests.yml` (pytest + coverage upload), `docs.yml`; `.github/dependabot.yml`.
+- `mkdocs.yml` goes in the repo root; `.github/workflows/` holds only Actions workflows.
+- `scripts/audit_dependencies.py` and the `dependabot.yml` come from auditing-python-dependencies; `make security` needs the script.
+- Do not version `requirements.txt` next to `uv.lock` (see auditing-python-dependencies for the exception).
 
 ## Common Mistakes
 

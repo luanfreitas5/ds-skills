@@ -14,7 +14,7 @@ DS workflows go slow and fragile in the same three ways: every job resolves and 
 | Rule | How |
 |---|---|
 | Locked, cached install | `astral-sh/setup-uv` with `enable-cache: true`, `cache-dependency-glob: uv.lock`; `uv sync --frozen` (fails if lock is stale instead of silently re-resolving) |
-| Install only what the job needs | `uv sync --frozen --group lint` / `--group test` / `--group docs`, not `--all-groups` everywhere |
+| Install only what the job needs | Groups of the scaffolding `pyproject.toml`: `dev` (default: ruff, basedpyright, pytest), `quality`, `docs`. `uv sync --frozen` for tests, `--group quality` / `--group docs` where needed, not `--all-groups` everywhere. A project with other groups: use the names it declares (`uv sync` fails on an unknown group) |
 | Matrix only where it matters | Lint, type check, security, docs: one Python, `ubuntu-latest`. Tests: Python versions in `requires-python` on Linux; add Windows/macOS for a single Python only if the code touches paths, multiprocessing, or native wheels |
 | No real data | Tests use synthetic fixtures (`conftest.py` generators or small committed parquet in `tests/fixtures/`). Model tests use a model trained in a session fixture on synthetic data (REQUIRED SUB-SKILL: testing-ml-code) |
 | Real-data validation elsewhere | Scheduled/manual pipeline with OIDC-scoped read access (`aws-actions/configure-aws-credentials` + `role-to-assume`), never long-lived keys in PR jobs |
@@ -43,7 +43,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        python-version: ["3.10", "3.11", "3.12"]
+        python-version: ["3.11", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -51,7 +51,7 @@ jobs:
           enable-cache: true
           cache-dependency-glob: uv.lock
           python-version: ${{ matrix.python-version }}
-      - run: uv sync --frozen --group test
+      - run: uv sync --frozen
       - run: uv run pytest -m "not slow" --cov --cov-report=xml --cov-fail-under=80
       - if: matrix.python-version == '3.12'
         uses: codecov/codecov-action@v5
@@ -60,16 +60,18 @@ jobs:
           token: ${{ secrets.CODECOV_TOKEN }}
 ```
 
-`ci.yml` follows the same skeleton with one job, no matrix: `uv sync --frozen --group lint` then `ruff check`, `ruff format --check`, `basedpyright`, `bandit -r src`, `vulture`, `xenon`, `interrogate`, `pip-audit`. `docs.yml`: `--group docs`, `mkdocs build --strict`, deploy with `actions/upload-pages-artifact` + `actions/deploy-pages` on `main` only.
+`ci.yml` follows the same skeleton with one job, no matrix: `uv sync --frozen --group quality` then `ruff check`, `ruff format --check`, `basedpyright`, `vulture`, `refurb`, `xenon`, `interrogate`, `make security` (bandit + pip-audit; never repeat `--ignore-vuln` in YAML, REQUIRED SUB-SKILL: auditing-python-dependencies). `docs.yml`: `--group docs`, `mkdocs build --strict` (`mkdocs.yml` lives in the repo root, never in `.github/workflows/`), deploy with `actions/upload-pages-artifact` + `actions/deploy-pages` on `main` only.
 
 Pin action majors and let `dependabot.yml` (`package-ecosystem: github-actions`) bump them.
+
+Same workflow change in several repositories: finish with the per-repo check in auditing-python-dependencies.
 
 ## Common Mistakes
 
 | Mistake | Fix |
 |---|---|
 | `uv sync` without `--frozen` | `--frozen`: CI uses exactly `uv.lock` |
-| `--all-groups` in every job | Group per job (`lint`, `test`, `docs`) |
+| `--all-groups` in every job | Group per job (`quality`, `docs`; `dev` is default) |
 | 3 OS × 3 Python for lint and tests | Lint once; tests on Python versions; one extra OS only with a reason |
 | `aws s3 cp` of the training set in tests | Synthetic fixtures; real-data checks in a scheduled job with OIDC |
 | `skipif(not Path("data/...").exists())` | Fixture generates data; nothing skips silently |

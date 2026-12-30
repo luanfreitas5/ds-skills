@@ -90,6 +90,10 @@ show_missing = true
 exclude_also = ["if __name__ == .__main__.:"]
 
 # ------------- qualidade (CI) -------------
+# Única lista de CVEs ignoradas (lida por scripts/audit_dependencies.py)
+[tool.pip-audit-ignore]
+# "GHSA-xxxx" = { reason = "sem correção; não alcançável (#123)", review_by = 2027-03-01 }
+
 [tool.bandit]
 exclude_dirs = ["tests", ".venv"]
 
